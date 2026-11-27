@@ -274,6 +274,30 @@ sbatch runWrf.sh
 
 ---
 
+## 4. Operational Acceleration & Segmented Warm Restarts
+
+### A. CFL-Adaptive Timestepping & Stream-0 `iofields` Pruning
+- **Adaptive `dt`**: Set `use_adaptive_time_step = .true.`, `step_to_output_time = .true.`, `adaptation_domain = 1` (`target_cfl = 1.2`, `target_hcfl = 0.84`, `max_step_increase_pct = 5`, `starting_time_step = 30`, `min_time_step = 15`, `max_time_step = 75` for `10 km` `d01`; `max_time_step = 15` / `min_time_step = 3` when nested with `2 km` `d02`). Pair fixed-step checkpoints cleanly: restarts from a fixed-`dt` `wrfrst` lack `LAST_DT_SEC`, so keep `adaptive_time_step` matching within the same cycle.
+- **Stream-0 Output Filtering (`iofields_filename`)**: Drop unused diagnostics/species with a stream-0 filter file (`-:h:0:...` / `+:h:0:...`) and set `ignore_iofields_warning = .true.`.
+  > **CRITICAL SYMLINK RULE**: Always resolve the `iofields_filename` source path with `Path.resolve()` before symlinking into `${RUN_DIR}`! If a relative repo path is symlinked directly into a run directory, `real.exe` and `wrf.exe` fail to open `iofields_filename` (`SIGSEGV` / exit 174).
+
+### B. 24-Hour Segmented Warm Restarts
+- Configure cold Segment 1 with `restart = .false.`, `restart_interval = 1440`, `io_form_restart = 102`, `write_hist_at_0h_rst = .true.`, and `override_restart_timers = .false.`.
+- For Segments `2..N`, generate fresh `wrfbdy_d01` / `wrflowinp_d01` / `wrffdda_d01` covering `[seg_start, seg_bdy_end]` in an isolated staging directory (preserving live `wrfrst_d0*` in `${RUN_DIR}`), set `restart = .true.` and `override_restart_timers = .true.`, and prune superseded `wrfrst_d0*` after verified `SUCCESS COMPLETE WRF`.
+
+### C. Workstation Compute Serialization
+- On single-host multi-model deployments (sharing CPU cores with `ICON-ART`, `PALM-4U`, or `WRF-radionuclide`), wrap MPI execution (`runWrf.sh`) and NetCDF staging with `flock` on `${OPER_FORECAST_COMPUTE_LOCK}` (`flock 202` in shell / `workstation_compute_lock` in Python) so background downloads never hold the lock and unit/smoke runs can isolate with a temporary lock path.
+- Never replace an automation symlink with plain `sed -i`; always pass `sed -i --follow-symlinks` when updating `${ENV_FILE}`.
+
+---
+
+## 5. Radionuclide Dispersion Extensions (Option 1A)
+
+- Hypothetical radiological dispersion simulations (`I-131` and `Cs-137` under `chem_opt = 100` + `tracer_opt = 11` + `rn_opt = 1`) use a dedicated binary tree (`WRF-middle-east-tracer`, branch `oper-isotope-v4.6.1`) and separate `${RN_TEMPLATE_DIR}` / `${RN_WORK_DIR}` while reusing the main cycle's `met_em`, `HERMESv3` `wrfchemi_d01*`, and donor CAMS ICs/BCs.
+- See the dedicated [`radionuclide`](../radionuclide/SKILL.md) skill for full build, physics (`rn_upt_opt=2`, `rn_coag_opt=1`, `rn_iodg_ddep_opt=3`), donor-copy, and portal visualization instructions.
+
+---
+
 ## 6. Multi-Platform & Multi-Cloud Portability
 
 The operational WRF-Chem pipeline is completely decoupled from specific cloud infrastructure:

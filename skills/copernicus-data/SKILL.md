@@ -158,3 +158,6 @@ Because a 5-day 3D CAMS forecast spans ~500 GB uncompressed across 41 lead times
 1. Open converted per-chunk NetCDFs lazily using Dask chunking along time: `xr.open_dataset(fp, chunks={"forecast_period": 1})`.
 2. Concatenate `met` chunks and `chem` chunks along `forecast_period` with `data_vars="minimal", coords="minimal", compat="override"`, sort by `forecast_period`, and merge via `xr.merge([ds_met, ds_chem], compat="override")`.
 3. Group `valid_time` by calendar day (`%Y%m%d`), slice `ds.isel(forecast_period=mask)`, and stream each daily file to disk **one variable and one `forecast_period` index at a time** (`_write_ds_streaming` using `netCDF4.Dataset`), keeping peak RAM `< 250 MB` and avoiding multi-variable Dask memory spikes.
+
+### Multi-Day Forecast Cycle Overlap (`forecast_reference_time` Validation)
+Because daily slice filenames (`ECMWF-CAMS_{sfc,ml,ghg}_{YYYYMMDD}.nc`) encode only the valid calendar date and not the initialization date, forecast cycles launched `< 5` days apart collide on shared future dates (e.g., Day 5 of an older cycle overwrites Day 1 of a newer cycle). Always verify `forecast_reference_time == cycle_init_utc` inside existing daily slices before skipping downloads, checking file availability, or marking streaming horizons ready.

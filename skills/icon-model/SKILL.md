@@ -77,6 +77,20 @@ When conducting data assimilation cycling or simply restarting an interrupted IC
 2. **Metadata Mismatch Abort:** If `experimentStartDate` is mistakenly set to the current cycle's physical start time instead of the original baseline start time, ICON detects that the `INI_DATETIME_STRING` in the namelist does not match the deeply embedded original string tracked inside the NetCDF restart file. This triggers an immediate `Error in conversion of start date` and an `Abort(1)` crash.
 3. **Safe Restarting:** Always leave `experimentStartDate` anchored to the true beginning of the simulation block (e.g., `2019-06-22T00:00:00Z`). When `lRestart = .true.` is active, ICON ignores `experimentStartDate` for physics integration and dynamically resumes exactly from the physical checkpoint time (`tc_startdate`) stored in the restart file, preserving unbroken metadata continuity.
 
+## Regional ICON-ART Performance & Compression Optimization
+
+For operational regional nested runs (e.g., `DOM01` `R02B09` + `DOM02` `R02B10` with ART dust/tracers), the verified **`I5_dtime50_mixed`** configuration achieves a **2.31x solver speedup** (`R >= 0.99994` on nested `DOM02` surface dust & `T2m`) plus a **16.4x–90x post-processing compression speedup**:
+
+1. **Isolated Mixed-Precision & SP-ecRad Binary (`${ICON_DIR}/build_mixed_fast/bin/icon`):**
+   - Configure a separate out-of-tree build with `--enable-mixed-precision` (mixed-precision dynamical core), `--enable-ecrad-single-precision`, and AVX-512 fast-math (`-O3 -xCORE-AVX512 -qopt-zmm-usage=high -fp-model fast=1`) while keeping the reference FP64 build untouched.
+2. **Transport, Physics & Time-Step Tuning:**
+   - Switch aerosol/chemical tracers to Miura advection (`ihadv_tracer = 22`, keeping PPM `52` for hydrometeors) and set `lart_diag_out = .false.` (`~36%` transport time reduction).
+   - Enable reduced parent radiation grid (`lredgrid_phys = .true.`) with `dt_rad = 900.0`, and raise parent `dtime` to `50.0` (`25.0 s` on child `DOM02`, `dt_conv = 200.0`, `dt_sso = 400.0`, `dt_gwd = 400.0`).
+3. **SMT Helper-Rank Pinning (`P + 2` MPI Ranks, `nproma = 32`):**
+   - Pin all `P` compute workers strictly onto physical P-cores (`0-(P-1)`) and place the `1` async output rank (`num_io_procs = 1`) + `1` async LatBC prefetch rank (`num_prefetch_proc = 1`) onto hyperthread/SMT siblings (e.g., `mpirun -np 26` with `unset I_MPI_PIN_DOMAIN; export I_MPI_PIN=1; export I_MPI_PIN_PROCESSOR_LIST="0-23,46,47"` on a 24-P-core host).
+4. **Fast Incremental NetCDF-4 Compression:**
+   - Write portal NetCDFs with an `UNLIMITED` `time` dimension, `(1, n_lat, n_lon)` chunks, `zlib=True, complevel=1, shuffle=True`, atomic `.tmp` rename, and incremental `append=True` per restart segment instead of rewriting and `complevel=4`-compressing the full multi-day archive every cycle.
+
 ## Multi-Cloud Portability & Cluster Independence (AWS & Azure)
 
 When running ICON across cloud providers (e.g. migrating from AWS ParallelCluster to Microsoft Azure CycleCloud):
