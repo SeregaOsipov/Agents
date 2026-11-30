@@ -33,10 +33,10 @@ This skill serves as the primary operational runbook for compiling, configuring,
 ### Active Doha Multi-Scale Tiers
 - **Tier 3 — `100 m` Urban SLUrb (`config/models/palm_doha_100m.yaml`, default active tier)**:
   - Domain: `192 × 192 × 32` (`nx=191, ny=191, nz=32`), `dx = dy = 100 m`, `dz = 25 m` uniform (top `800 m` AGL).
-  - Physics: SLUrb parameterized urban canopy (`PIDS_SLURB`, `&slurb_parameters`) + RRTMG + biometeorology + `phstatp` + 7-species `SALSA` + `1-minute` (`60 s`) output (`npex = 6, npey = 4` = `24` MPI ranks).
+  - Promoted config (`P6_cpu_sp_fast`): `MAKE_DEPOSITORY_sp_fast` (mixed `REAL32/REAL64`) + `PALM_RK3_ANISO_DIFF=0` + SLUrb (`PIDS_SLURB`) + RRTMG (`dt_radiation = 60 s`) + `phstatp` + 2-species Gulf hygroscopic `SALSA` (`['DU', 'SO4']`, `dt_salsa = 15 s`) + parallel NetCDF-4 (`deflate = 1`, portal-pruned) at `1-minute` (`60 s`) output (`npex = 6, npey = 4` = `24` physical ranks; **`3.23×` speedup**, `0.069×` real time, **`11.53×` output reduction**, `min R = 0.9978`).
 - **Tier 4 — `10 m` Building-Resolving LES (`config/models/palm_doha_10m.yaml` / `palm_doha_chem.yaml`)**:
   - Domain: `200 × 200 × 48` (`nx=199, ny=199, nz=48`), `dx = dy = 10 m`, `dz = 3 m` stretched (`1.20`) above `51 m` to `dz_max = 30 m`.
-  - Physics: USM + PCM (`&plant_canopy_parameters`) + RRTMG + `phstatp` + 7-species `SALSA` + `1-minute` (`60 s`) output (`npex = 5, npey = 5` = `25` MPI ranks). Can be chained after `100 m` via comma-separated `PALM_MODEL_CONFIGS`.
+  - Promoted config (`P7_cpu_sp_rk3diff`): `MAKE_DEPOSITORY_sp_fast` (mixed `REAL32/REAL64`) + `PALM_RK3_ANISO_DIFF=1` (3D anisotropic RK3 diffusion stability bound) + USM + PCM (`&plant_canopy_parameters`) + RRTMG (`dt_radiation = 60 s`) + `phstatp` + 3-species Gulf hygroscopic `SALSA` (`['DU', 'SS', 'SO4']`, `dt_salsa = 5 s`) + parallel NetCDF-4 (`deflate = 1`, `DATA_3D` stripped) at `1-minute` (`60 s`) output (`npex = 10, npey = 2` = `20` dedicated physical ranks; **`3.84×` speedup**, **`0.727×–0.734×` sub-real-time**, `min R = 0.9973`). Can be chained after `100 m` via comma-separated `PALM_MODEL_CONFIGS`.
 
 ---
 
@@ -103,6 +103,34 @@ Configure `${PALM_ROOT}/packages/palm/model/build/.palm.config.default`:
    ```
 2. **Fast Incremental Rebuild (When Modifying a Single `.f90` File)**:
    - Instead of re-running `palmbuild` (which re-copies and recompiles all 140+ files), copy only the modified `.f90` file into `${PALM_BUILD_DIR}/` and run `make -j 56 -C "${PALM_BUILD_DIR}" palm ...`.
+
+### E. Isolated Fast Depository (`MAKE_DEPOSITORY_fast`) & Compression / SALSA Optimizations
+To accelerate advection and SALSA microphysics without disturbing upstream `src/` (`MAKE_DEPOSITORY_default`) or breaking KPP Rosenbrock / SLUrb numerics:
+1. **Isolated Fast Source (`${PALM_ROOT}/packages/palm/model/src_fast` + `.palm.config.fast`)**:
+   - Tracked patches reside in `config/palm/patches/fast_salsa/` (`Makefile.patch`, `salsa_mod.patch`, `salsa_absolute_input_mod.patch`, `.palm.config.fast`).
+   - Compiles with `-O3 -xCORE-AVX512 -qopt-zmm-usage=high -fp-model fast=1 -fno-alias -ftz -nbs` globally while overriding `chem_gasphase_mod.o slurb_mod.o: override F90FLAGS := ... -O2 -fp-model source` (`override` is required because `palmbuild` passes `F90FLAGS=...` on the `make` CLI).
+   - `salsa_mod.f90` skips dead standalone `salsa_gas` 3D advection/halo swaps when `salsa_step_gases = .FALSE.`, precomputes `inv_rho_spec(1:maxspec)`, replaces the post-deposition duplicate `salsa_diagnostics` sweep with `salsa_clamp_column`, and enables `1..7` dry components in `listspec` (`SAL0090`).
+2. **Parallel NetCDF-4 (`deflate = 1`) & Portal Pruning (`io:` in YAML)**:
+   - Setting `io.netcdf_data_format: 5`, `io.netcdf_compression_method: "deflate"`, `io.netcdf_compression_level: 1`, `io.prune_portal_outputs: true`, and `io.dynamic_complevel: 1` writes compressed `DATA_*_NETCDF` directly from all MPI ranks (skipping `combine_plot_fields.x`), drops unused `do3d_at_begin=.true.` / `biometeorology` / `pcm_*` / unreferenced `salsa_*` fields, and shrinks `OUTPUT/` by `~11×` (`37.9–38.6 MiB` vs `426.3 MiB` per 30 min on `100 m`). Avoid `zstd` unless `hdf5`/`netcdf-c` explicitly enables `NF90_DEF_VAR_ZSTANDARD` (otherwise fails `NCF0000`).
+3. **Mass-Conserving `1..7` Species SALSA Lumping (`chemistry.salsa_mass_species`)**:
+   - `AirBlender` (`_reduce_salsa_mass_components` in `airblender.palm_dynamic`) conserves total dry mass when projecting 7 WRF–SALSA species onto `2–3` active components (prioritizing hygroscopic `'SO4' -> 'OC' -> 'SS'` lump targets so `'DU'` stays uncorrupted):
+     - **`100 m` SLUrb**: `['DU', 'SO4']` + `dt_salsa: 15.0` cuts 3D PDEs from `85` to `30` (`2.61×` in `REAL64` -> `3.23×` / `0.069×` real time in `sp_fast`, `min R = 0.9978`).
+     - **`10 m` USM/PCM**: Keep `['DU', 'SS', 'SO4']` (`dt_salsa: 5.0`) so coastal coarse sea salt retains its hygroscopicity/density in street-canyon dry deposition (`2.38×` in `REAL64` -> **`3.84×` / `0.73×` real time** in `sp_fast` + `PALM_RK3_ANISO_DIFF=1`, `min R = 0.9973`); full `['SO4', 'OC', 'BC', 'DU', 'SS', 'NO', 'NH']` remains available in YAML.
+     - Keep `radiation.dt_radiation: 60.0` (coarsening to `300 s` saves `< 0.1%` CPU while shifting convective eddy phases `R = 0.9675`).
+
+### F. Mixed-Precision (`MAKE_DEPOSITORY_sp_fast`), RK3 Anisotropic Diffusion & OpenACC GPU Findings (`v25.10.1`)
+1. **Isolated Mixed-Precision Build (`${PALM_ROOT}/packages/palm/model/src_sp_fast` + `.palm.config.sp_fast`, tracked in `config/palm/patches/sp_fast/`)**:
+   - Compiles with `-D__single_precision` + `-O3 -xCORE-AVX512 -qopt-zmm-usage=high -fp-model fast=1 -fno-alias -ftz -nbs` (doubling AVX-512 SIMD width to `16` floats/register and halving 3D bandwidth), while retaining `REAL(dp)` internally for KPP gas-phase chemistry (`wp_kpp => dp` in `chem_gasphase_mod.f90` + `override F90FLAGS -O2 -fp-model source` on `chem_gasphase_mod.o` and `slurb_mod.o`), `equilibration` convergence (`1.0E-12_dp` in `salsa_mod.f90`), and PRNG seed/Box-Muller math:
+     - **`random_generator_parallel_mod.f90` seed fix**: Uses exact `INT(..., idp)` arithmetic at lines `129` and `176` instead of `REAL(wp)` `-1E9` arithmetic (which quantized every 64 grid columns onto duplicate seeds in `REAL32`), plus `REAL(dp)` `amm` / `gasdev_s` / `random_function_mod.f90` / `random_gauss.f90`.
+     - **`slurb_mod.f90` subnormal clamp**: Clamps non-negative `hw_can` / `z0_urb < 1.0E-30_wp` (flushed by `-ftz` from `float64` NetCDF drivers) to `1.0E-30_wp` before `check_grid_variable_1d_real` (`SLU0019`).
+     - **`chemistry_model_mod.f90` (`chem_statistics`)**: Uses local `tn_l` instead of writing to `INTENT(IN)` `tn`.
+2. **RK3 3D Anisotropic Diffusion Limit (`PALM_RK3_ANISO_DIFF`, `src_sp_fast/timestep.f90`)**:
+   - Under `timestep_scheme == 'runge-kutta-3'`, uses `dxyz2_min(k) = 0.50 / (1/dx2 + 1/dy2 + 1/dzw(k)**2)` (scaled afterwards by `cfl_factor`) instead of the isotropic Euler bound `MIN(dx2, dy2, dzw(k)**2) * 0.125`.
+   - Enable **`PALM_RK3_ANISO_DIFF=1`** on stretched urban `10 m` grids (`dx=10 m, dz=3 m` -> **`0.727×–0.734×` sub-real-time**, `min R = 0.9973`), and set **`PALM_RK3_ANISO_DIFF=0`** on coarse `100 m` grids (`dx=100 m, dz=25 m`) to avoid coarse convective plume drift.
+3. **Experimental GPU OpenACC Build (`MAKE_DEPOSITORY_gpu_sp`, `config/palm/patches/gpu_sp/`)**:
+   - Compiles with NVHPC (`mpif90` / `nvfortran`) using `-O3 -acc=gpu -gpu=cc<ARCH>,mem:managed -Mbackslash -Kieee` linked against NVHPC parallel HDF5/NetCDF-4 (`--with-zlib=/usr`; do not shadow system `libz.so.1`).
+   - Requires `npex >= 2` and `npey >= 2` (`STG0013` with `nesting_offline = .TRUE.`), `UCX_TLS=sm,self` (`OMPI_MCA_coll_hcoll_enable=0`, `PGI_ACC_NOTIFY=0`) to avoid `localized_raytracing` `MPI_BOTTOM` Bsend stalls, and a `slurb` host-execution guard (`run_on_device`) in `surface_layer_fluxes_mod.f90` (`calc_rib`, `calc_ol`).
+   - Because `chem.reactions`, `salsa processes`, `urban_surface`/`slurb`, and `offline nesting` remain host-bound in `v25.10.1`, running `>= 4` MPI ranks on a **single GPU** is ~`12×–14×` slower (`8.72×` real time on `10 m`) than `20–24` AVX-512 mixed-precision CPU cores due to Unified Memory page faults in `poismg` / `exchange_horiz_rb`; multi-rank GPU acceleration requires `1` dedicated GPU per MPI rank.
 
 ---
 
@@ -172,11 +200,13 @@ Inside `${PALM_WORK_DIR}/${RUN_NAME}/${CYCLE_ID}/`:
 ### C. Known Gotchas, Multigrid Decomposition & Troubleshooting
 1. **Optimal MPI Decomposition for Multigrid Pressure Solver**:
    - PALM's geometric multigrid solver (`psolver = 'multigrid'`) halves the local subdomain dimensions `(nx+1)/npex`, `(ny+1)/npey`, `nz` at each coarsening level:
-     - **`100 m` SLUrb (`192 × 192 × 32`)**: `npex = 6, npey = 4` (`24` physical ranks) gives `32 × 48 × 32` subdomains.
-     - **`10 m` USM/PCM (`200 × 200 × 48`)**: **`npex = 5, npey = 5` (`25` physical ranks)** pinned to physical cores (`I_MPI_PIN=1`, `I_MPI_PIN_DOMAIN=core`) yields $40 \times 40 \times 48$ subdomains divisible by $2^3 = 8$, keeping all 4 multigrid levels distributed (`mg_gather = 0`, 6.1× faster `poismg`, 1.75× faster total runtime, ~350 MiB RSS/rank).
+     - **`100 m` SLUrb (`192 × 192 × 32`)**: `npex = 6, npey = 4` (`24` physical ranks) gives `32 × 48 × 32` subdomains, paired with `loop_optimization: "cache"`, `mg_switch_to_pe0_level: -1`, `cycle_mg: "v"`, `mg_cycles: 2` (`ws-scheme` forbids `call_psolver_at_all_substeps = .FALSE.` via `PAC0034`).
+     - **`10 m` USM/PCM (`200 × 200 × 48`)**: On `24`-core single-socket workstations, **`npex = 10, npey = 2` (`20` dedicated physical P-cores)** outperforms `npex = 5, npey = 5` (`25` ranks pinned `0-23,47`) because PALM executes synchronous 3D `exchange_horiz` halo barriers every RK3 substep — placing 1 rank on an SMT sibling stalls all ranks on that core (`exchange_horiz` inflated `5.2×`: `40.4 s -> 208.5 s`). Reserve `npex = 5, npey = 5` (`40 × 40 × 48` square MG subdomains) strictly for nodes with `>= 25` physical cores.
 2. **Intel oneAPI `vars.sh` Unbound Variable (`OCL_ICD_FILENAMES`)**:
    - Never place `set -u` (`set -euo pipefail`) *before* `source "${ENV_SCRIPT}" && ${MODULE_ENV_CMD}` in `runPalm.sh`; always enable `set -euo pipefail` *after* environment activation.
 3. **Intel Fortran `-fpe0` False Positive Traps in Vectorized Loops**:
    - Avoid `-fpe0` in `%compiler_options` when compiling PALM-4U with `mpiifx` (`QNaN` in SIMD lanes raises `forrtl: error (65): floating invalid`). Use `-O2 -fp-model source -fno-alias -ftz -nbs`.
 4. **Post-Run `combine_plot_fields.x` & `PLOT2D_XY_*` Hygiene**:
    - Always run `./combine_plot_fields.x` immediately after `mpirun ./palm` finishes and purge leftover per-rank binary chunks (`PLOT2D_XY_*`, `PLOT3D_DATA_*`) once `DATA_*_NETCDF` files are archived in `OUTPUT/`.
+5. **Nocturnal High-RH `SAL0029` Oscillation & Parallel HDF5 `MPI_FINALIZE` Deadlock**:
+   - Under nocturnal supersaturation (`PAC0201`, clamped `zrh = 0.98`), `salsa_mod.f90:equilibration` (subrange 1a) can hit 1,000 undamped Picard iterations (`SAL0029`) on a single MPI rank; under default `abort_mode = 1`, `local_stop` invokes `MPI_FINALIZE`, which deadlocks inside parallel HDF5 collective close (`H5F_try_close -> PMPI_Barrier`) while peer ranks wait in `exchange_horiz`. Terminate hung runs via process/service stop rather than `DO_STOP_NOW` (which is only polled between completed steps).
