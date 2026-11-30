@@ -132,7 +132,7 @@ WRF-Chem initial and boundary conditions are created by modifying baseline meteo
    - Inject CAMS reactive gases, aerosols, and `0.1°` greenhouse gases (`CO2`, `CH4`) via `airblender cams2wrf` (`airblender.wrf_icbc.run_wrf_icbc`, legacy wrapper `${AIRBLENDER_DIR}/cams2wrf_main.py`):
      - Primary donor streams: `ECMWF-CAMS_sfc_YYYYMMDD.nc`, `ECMWF-CAMS_ml_YYYYMMDD.nc`, and (when `cams_ghg: true`) `ECMWF-CAMS_ghg_YYYYMMDD.nc`.
      - Mixed-grid `0.1°`/`0.4°` streams derive 3D hybrid midpoint pressure cleanly on target WRF interior and boundary coordinates (`CamsDonorAdapter.get_stream_pressure`), with automatic fallback to `ml` (`ch4_c`) for methane and edge-clamped vertical pressure interpolation.
-     - Required CAMS `wrf_key` targets: trace gases, MADE/SORGAM aerosols (`so4ai/j`, `ecj`, `orgpai/j`, `soila`, `seas`), and GHGs (`co2`, `ch4` in `ppmv` paired with HERMESv3 `E_CO2` & `E_CH4` emissions).
+     - Required CAMS `wrf_key` targets: trace gases, MADE/SORGAM aerosols (`so4ai/j`, `ecj`, `orgpai/j`, `soila`, `seas` in `ug/kg-dryair`, paired with `nu0`/`ac0`/`corn` in `#/kg-dryair`; see `${AIRBLENDER_DIR}/auxiliary/aerosol_parameters_for_MADE_IC_BC.py` for unit-tracked log-normal moment derivations), and GHGs (`co2`, `ch4` in `ppmv` paired with HERMESv3 `E_CO2` & `E_CH4` emissions).
 ```bash
 airblender cams2wrf \
     --start_date "${START_DATE}_00:00:00" \

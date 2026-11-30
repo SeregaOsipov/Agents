@@ -1,7 +1,7 @@
 ---
 name: radionuclide
 description: >-
-  Use this skill when compiling, configuring, staging, executing, or post-processing operational WRF-Chem radionuclide dispersion simulations (`WRF-middle-east-tracer` branch `oper-isotope-v4.6.1`, `chem_opt=100` + `tracer_opt=11` + `rn_opt=1`). Covers `WRF_DIR` compile isolation, Fukushima-reference I-131/Cs-137 source terms, Fuchs-Sutugin gas-to-aerosol adsorption (`rn_upt_opt=2`), land vs two-film sea-water iodine dry deposition (`rn_iodg_ddep_opt=3`), Option 1A donor CAMS IC/BC transfer, derived 2D budget/impact post-processing, and Dusty Earth `log_scale` `float32` export. All paths are parameterized; ask the user for any missing paths.
+  Use this skill when compiling, configuring, staging, executing, or post-processing operational WRF-Chem radionuclide dispersion simulations (`WRF-middle-east-tracer` branch `oper-isotope-v4.6.1`, `chem_opt=100` + `tracer_opt=0` + `rn_opt=1`). Covers `WRF_DIR` compile isolation, Fukushima-reference I-131/Cs-137 source terms, Fuchs-Sutugin gas-to-aerosol adsorption (`rn_upt_opt=2`, Noguchi 1990 `rn_upt_gamma=0.012`), host aerosol wet washout (`rn_wdep_host_opt=1`), land vs two-film sea-water iodine dry deposition (`rn_iodg_ddep_opt=3`), Option 1A donor CAMS IC/BC transfer, derived 2D budget/impact post-processing, and Dusty Earth `log_scale` `float32` export. All paths are parameterized; ask the user for any missing paths.
 ---
 
 # Operational Radionuclide Dispersion Modeling (`WRF-radionuclide`)
@@ -62,7 +62,7 @@ ls -lh main/{wrf,real,ndown,tc}.exe
 ### Recommended Physics (`&dynamics` + `&chem`)
 ```fortran
 &dynamics
- tracer_opt                          = 11,
+ tracer_opt                          = 0,        ! Operational run omits Stage-0 passive isotope1/2 tracers
  tracer_adv_opt                      = 2,
 /
 
@@ -77,7 +77,7 @@ ls -lh main/{wrf,real,ndown,tc}.exe
  rn_coag_opt                         = 1,        ! Fine -> coarse dust coagulation (iodaj->iodac, csaj->csac)
  rn_coag_factor                      = 1.,
  rn_upt_opt                          = 2,        ! Fuchs-Sutugin iodg uptake onto MADE-SORGAM + dust
- rn_upt_gamma                        = 0.001,
+ rn_upt_gamma                        = 0.012,    ! Noguchi et al. (1990) I2 on atmospheric aerosol
  rn_settle_opt                       = 0,
  rn_aer_ddep_opt                     = 1,
  rn_iodg_ddep_opt                    = 3,        ! Land vs two-film sea-water dry deposition
@@ -88,7 +88,7 @@ ls -lh main/{wrf,real,ndown,tc}.exe
  rn_iodg_dvj                         = 0.096,
  rn_wdep_opt                         = 1,        ! Stratiform + convective wet washout with re-evap
  rn_wdep_scale                       = 1.,
- rn_wdep_host_opt                    = 0,
+ rn_wdep_host_opt                    = 1,        ! Scavenge host MADE aerosol consistently with uptake
 /
 ```
 
@@ -126,12 +126,13 @@ Instead of running duplicate CAMS downloads, `geogrid`, `metgrid`, `HERMESv3`, a
 
 ## 5. Derived Diagnostics & Portal Visualization (`Dusty Earth`)
 
-1. **Derived 2D NetCDF + Receptor Metrics (`radionuclide_postproc.py`)**:
-   - Computes compressed `rn_derived_<plant>_<cycle>.nc` (`12` RN variables: `rn_i131_{sfc,col,dep,ddep,wdep,upt,gas_pct,coarse_pct}`, `rn_cs137_{sfc,col,dep,coarse_pct}` + `U10`, `V10`, `T2`).
-   - Writes `qatar_impact_<plant>_<cycle>.json` + `.csv` with plume arrival hour, receptor peak activity/deposition, and decayed domain activity closure ratio $(M_{\text{air}} + M_{\text{dep}}) / M_{\text{released,decayed}}$ (expected `~1.0` prior to domain outflow).
+1. **Derived 2D NetCDF + Stakeholder Screening (`radionuclide_postproc.py`)**:
+   - Computes compressed `rn_derived_<plant>_<cycle>.nc` (`23` RN variables: `12` physical concentration/deposition/speciation fields `rn_i131_{sfc,col,dep,ddep,wdep,upt,gas_pct,coarse_pct}`, `rn_cs137_{sfc,col,dep,coarse_pct}`, plus `11` stakeholder & IAEA emergency screening diagnostics: static 2D `rn_{i131,cs137}_toa`, `rn_i131_duration`, `rn_breakeven_release`, and cumulative `rn_{i131,cs137}_tic`, `rn_dose_thyroid_child` [50 mSv limit], `rn_dose_effective_7d` [100 mSv limit], `rn_{i131,cs137}_leafy_oil7` [1000/200 Bq/kg on `near_land`], `rn_iaea_screening`, alongside `U10`, `V10`, `T2`). Supports `--source-term NUC=BQ` linear rescaling without rerunning WRF.
+   - Writes `qatar_impact_<plant>_<cycle>.json`/`.csv`, `stakeholder_sites_<plant>_<cycle>.csv` (per-unit-release $\chi/Q$, $E/A$, $\text{dep}/A$ + doses across 8 Qatar receptors with `still_rising_at_end` flags), `stakeholder_summary_<plant>_<cycle>.txt`, and decayed domain activity closure ratio $(M_{\text{air}} + M_{\text{dep}}) / M_{\text{released,decayed}}$ (expected `~1.0` prior to domain outflow).
 2. **Dusty Earth Export (`--rn-root`)**:
    - Pass `--rn-root "${RN_RUN_ROOT}"` to `dusty.cli` (via `deploy_to_portal.sh`).
    - Preserve air-quality defaults: keep `radionuclide` models sorted *after* standard air-quality domains so `wrf_d01` remains `default_model`, and exclude `radionuclide` from WebGL auto-zoom switching (`_evaluateAutoModel`).
-   - **Data Integrity Guards**:
-     - Do **not** `uint16`-quantize `log_scale` fields (`float32` only across multi-decade concentrations).
+   - **Static Summary & Data Integrity Guards**:
+     - Static 2D cycle summaries (`rn_*_toa`, `rn_i131_duration`, `rn_breakeven_release`) export once to `static.bin` and link across all timesteps so isochrones appear at `T+00` beneath wind streamlines without frame duplication.
+     - Do **not** `uint16`-quantize `log_scale` or `radionuclide` fields (`float32` only across multi-decade concentrations).
      - Probe `t > 0` in addition to `t = 0` during variable discovery so percentage speciation fields (all-`NaN` when total column activity is zero at `t = 0`) are exported cleanly.
