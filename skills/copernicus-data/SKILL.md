@@ -1,6 +1,6 @@
 ---
 name: copernicus-data
-description: Comprehensive operational guide for downloading atmospheric and climate datasets from Copernicus ADS/CDS (CAMS Forecasts, CAMS EAC4 Reanalysis, GFAS, ERA5) using cdsapi. Covers native GRIB retrieval, local cfgrib CDM NetCDF conversion, 10,000-field dense request packing, ThreadPoolExecutor queue pipelining, forecast vs analysis semantics, and daily NetCDF slicing for WRF and ICON modeling.
+description: Comprehensive operational guide for downloading atmospheric, marine, and climate datasets from Copernicus ADS/CDS/Marine (CAMS Forecasts, CAMS EAC4 Reanalysis, GFAS, ERA5, CMEMS GLO12v4) and keyless ECMWF OpenData 0.1° S3 Byte-Range. Covers native GRIB retrieval, local cfgrib CDM NetCDF conversion, 10,000-field dense request packing, ThreadPoolExecutor queue pipelining, ocean donor waterfalls (CMEMS -> HYCOM -> RTOFS), and daily NetCDF slicing for WRF, ICON, and ROMS modeling.
 ---
 
 # Copernicus ADS/CDS Data Access Runbook
@@ -161,3 +161,23 @@ Because a 5-day 3D CAMS forecast spans ~500 GB uncompressed across 41 lead times
 
 ### Multi-Day Forecast Cycle Overlap (`forecast_reference_time` Validation)
 Because daily slice filenames (`ECMWF-CAMS_{sfc,ml,ghg}_{YYYYMMDD}.nc`) encode only the valid calendar date and not the initialization date, forecast cycles launched `< 5` days apart collide on shared future dates (e.g., Day 5 of an older cycle overwrites Day 1 of a newer cycle). Always verify `forecast_reference_time == cycle_init_utc` inside existing daily slices before skipping downloads, checking file availability, or marking streaming horizons ready.
+
+
+---
+
+## 7. Copernicus Marine Service (`copernicusmarine`) & Keyless OpenData Ocean Fluxes
+
+For **ROMS / COAWST** ocean forecasting (`airblender.ocean`), global `1/12°` physical ocean fields and `0.1°` atmospheric surface fluxes are resolved cleanly without `cdsapi`:
+
+1. **Tier 1 — Copernicus Marine `GLO12v4` (`cmems_mod_glo_phy_anfc_0.083deg`):**
+   - Accessed via `copernicusmarine` Python/CLI API (`ARCO Zarr` / Subset API; zero ADS-style queue waits, `< 30 s` regional pull across `50` z-levels and `10`-day horizon).
+   - Activated automatically by `airblender fetch-ocean --provider auto` whenever `${HOME}/.copernicusmarine/.copernicusmarine-credentials` or `COPERNICUSMARINE_SERVICE_USERNAME` / `PASSWORD` exists; initialize credentials once interactively via:
+     ```bash
+     ${MINIFORGE_DIR:-${HOME}/apps/miniforge3}/envs/${CONDA_ENV:-py312}/bin/copernicusmarine login --username <email>
+     ```
+2. **Automatic Keyless Fallback Waterfall (`cmems_glo12` $\rightarrow$ `hycom_espcd` $\rightarrow$ `noaa_rtofs_s3`):**
+   - **Tier 2 (`hycom_espcd`):** U.S. Navy `HYCOM ESPC-D-V02` (`1/12°`, `40` z-levels) via keyless `tds.hycom.org` OPeNDAP/THREDDS.
+   - **Tier 3 (`noaa_rtofs_s3`):** `NOAA Global RTOFS` via keyless `s3://noaa-nws-rtofs-pds`.
+   - Daily `6-hourly` 3D donor files are sliced strictly as **1 file = 1 UTC day** (`OCEAN_<provider>_YYYYMMDD.nc`).
+3. **Keyless ECMWF IFS `0.1°` OpenData S3 Byte-Range Ocean Surface Fluxes (`airblender prep-roms-frc`):**
+   - Downloads only the `10` ocean bulk variables (`10u, 10v, msl, sp, 2t, 2d, ssr, ssrd, strd, tp`) using `.index` HTTP Byte-Range coalescing (across ECMWF/AWS/GCS mirrors), de-accumulates radiative/precip fluxes (`J m-2 -> W m-2`), enforces ascending `lat/lon`, and writes ROMS `ocean_frc.nc` (`Pair, Tair, Qair, Uwind, Vwind, swrad, lwrad_down, rain`) without waiting for CAMS chemistry.

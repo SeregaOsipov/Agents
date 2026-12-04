@@ -1,6 +1,6 @@
 ---
 name: python-modeling
-description: Runbook for Python workflows in environmental and atmospheric modeling (WRF, ICON, CAMS). Enforces environment activation via gogomamba, package management with mamba over pip, and data handling with xarray, xoak, and netCDF.
+description: Runbook for Python workflows in environmental, atmospheric, and ocean modeling (WRF, ICON, PALM-4U, ROMS/COAWST, CAMS, CMEMS). Enforces environment activation via gogomamba, package management with mamba over pip, modern airblender.ocean replacements for deprecated pyROMS, and daily 1-file-per-24h NetCDF handling with xarray, xoak, and netCDF4.
 ---
 
 # Python for Environmental & Atmospheric Modeling
@@ -96,7 +96,7 @@ Environmental modeling relies on native C/Fortran shared libraries (`libnetcdf`,
 
 | Variable | Description | Default / Example Location |
 | :--- | :--- | :--- |
-| `$AIRBLENDER_DIR` | Unified atmosphere/chemistry/aerosol coupler & donor fetcher (`cams2wrf`, `merra2wrf`, `emac2wrf`, `cams2wps`, `wrf2palm`, `fetch-*`) | `${HOME}/workspace/AirBlender` |
+| `$AIRBLENDER_DIR` | Unified atmosphere/chemistry/ocean coupler & donor fetcher (`cams2wrf`, `merra2wrf`, `emac2wrf`, `cams2wps`, `wrf2palm`, `cams2icon`, `build-roms-grid`, `fetch-ocean`, `prep-roms-icbc`, `prep-roms-nest`, `prep-roms-frc`, `prep-roms-tides`, `fetch-*`) | `${HOME}/workspace/AirBlender` |
 | `$CLIMPY_DIR` | ClimPy utilities library (optional, e.g. ICON namelist tools) | `${HOME}/workspace/ClimPy` |
 
 Install `airblender` editable in your mamba env (`pip install --no-deps --no-build-isolation -e "${AIRBLENDER_DIR}"`, or `"${AIRBLENDER_DIR}[fetch]"` when donor download dependencies are needed) and run via CLI or Python API:
@@ -105,6 +105,10 @@ airblender fetch-cams ...
 airblender fetch-merra2 --preset wrfchem ...   # presets: wrfchem | zittis_aot
 airblender cams2wrf ...
 ```
+
+### Ocean Modeling Standards (`py312`, `copernicusmarine`, & `1 File = 24 Hours`)
+* **Avoid legacy `ESMG/pyroms` on Python 3.12:** `pyroms` relies on removed `numpy.distutils` (PEP 632) and fragile `libgridgen`/`scrip` binaries. Use **`airblender.ocean`** (`scipy`, `netCDF4`, `xarray`, `copernicusmarine` installed via `mamba`) for region-agnostic curvilinear grids, connected-basin masking, `EOT20` tidal harmonics, `CMEMS/HYCOM/RTOFS` IC/BCs, and `ROMS2ROMS` nesting.
+* **Strict `1 File = 24 Hours` Output Slicing:** All daily ocean donor slices (`OCEAN_<provider>_YYYYMMDD.nc`), raw ROMS `ocean_{qck,his,avg}_*.nc` streams (`NDEFQCK == NDEFHIS == NDEFAVG == NRST == 86400 / DT`), and post-processed CF-1.8 NetCDFs (`roms_<domain>_YYYYMMDD.nc`) enforce `1` UTC calendar day per file.
 
 ---
 
