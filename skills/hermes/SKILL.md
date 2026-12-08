@@ -131,6 +131,16 @@ python -u "${EMISSIONS_REPO}/preproc/wiedinmyer_preproc.py"
 
 ## 4. Running HERMESv3_GR & Output Verification
 
+### Temporal Input-Frequency Guard (`HermesGr.__init__`)
+Upstream `EmissionInventory` resolves `daily` (`CAMS-GLOB-SHIP_v32`, `GFASv12`) and `monthly` (`OMI-HTAPv2`) input NetCDFs **once** from `start_date`, then broadcasts that single snapshot across `output_timestep_num` via 3D temporal factors (`p_month`, `p_week`, `p_day`, `p_hour`). Running `output_timestep_num > 1` (daily) or `> 24` (hourly) in one invocation silently freezes daily/monthly inventories at `start_date`.
+
+`HermesGr` enforces `validate_temporal_input_alignment()` automatically whenever `first_time=False`:
+- **Active `daily` inventory spanning > 1 calendar day** (e.g., `hourly` with `output_timestep_num=25` or `12:00Z + 24h`, or `daily` with `num > 1`) -> raises `ValueError`.
+- **Active `monthly` inventory spanning > 1 calendar month** -> raises `ValueError`.
+- **Correct multi-day execution**: run one calendar day per HERMES invocation (e.g. `hermes.py` with `end_date > start_date`, or use `cli/generate_wrfchemi.py` / `cli/generate_icon_emissions.py` which automatically split into per-day chunks, run days concurrently via `--day-workers`, and concatenate/index the result).
+- **Explicit override**: pass `--allow_frozen_inputs True` if intentionally freezing daily/monthly inputs to `start_date`.
+
+### Direct Runner & Domain-Agnostic CLIs (`cli/`)
 Launch via `${EMISSIONS_REPO}/jobs/` (auto-selects `srun` on Slurm or `mpirun -np "${NTASKS}"` locally):
 ```bash
 NTASKS=24 bash "${EMISSIONS_REPO}/jobs/hermesv3_gr_thofa_2023.sh" > "${HERMES_WORK_DIR}/hermes_thofa_2023.log" 2>&1
@@ -138,16 +148,29 @@ NTASKS=24 bash "${EMISSIONS_REPO}/jobs/hermesv3_gr_thofa_2023.sh" > "${HERMES_WO
 NTASKS=24 bash "${EMISSIONS_REPO}/jobs/hermesv3_gr_2023.sh" > "${HERMES_WORK_DIR}/hermes_2023.log" 2>&1
 ```
 
-### Domain-Agnostic `geo_em` CLI & 2023 Climatology (`cli/`)
-For arbitrary WRF `geo_em.d0*.nc` grids (extracting LCC projection metadata directly from `geo_em`, guarding cold-start `temporal_coords.nc` / `timezones.nc` / shapefile initialization with an `fcntl` lock, mapping Feb-29 shipping to 2022-02-28, and supporting `--gfas-mode` `nrt_persist` | `historical` | `off`):
+For WRF `geo_em.d0*.nc` grids (supports `--timestep-type daily|hourly`, `--hours`, `--vertical-mode surface|elevated` with 8-level `WRF_50lev_kemit8_vertical_description.csv` + surface fugitive `CH4`, `--exclude-sectors`, and `--day-workers` for parallel calendar days):
 ```bash
-bash "${EMISSIONS_REPO}/jobs/run_hermes_wrf_domain.sh" \
+python "${EMISSIONS_REPO}/cli/generate_wrfchemi.py" \
   --start-date "${START_DATE}" \
-  --days "${DAYS}" \
+  --timestep-type hourly \
+  --hours "${HOURS}" \
+  --vertical-mode elevated \
   --geo-em "${GEO_EM_FILE}" \
   --out-file "${OUT_FILE}" \
   --cluster "${CLUSTER_PROFILE}" \
   --ntasks "${NTASKS}" \
+  --day-workers "${DAY_WORKERS:-1}" \
+  --gfas-mode nrt_persist
+
+# Native ICON-ART unstructured CF NetCDF-4 emission generation (11 species:
+# SO2, NO2, CO, CO2, CH4, NH3, BC, OC, SO4, PM25, PM10 via output_model=ICON_ART):
+python "${EMISSIONS_REPO}/cli/generate_icon_emissions.py" \
+  --start-date "${START_DATE}" \
+  --hours "${HOURS}" \
+  --domain "${RES_STR}:${CART_SUFFIX}:${ICON_GRID_NC}" \
+  --out-dir "${ICON_RUN_DIR}" \
+  --ntasks "${NTASKS}" \
+  --day-workers "${DAY_WORKERS:-1}" \
   --gfas-mode nrt_persist
 
 # Build 366-day 2023 baseline fallback NetCDFs per domain:
@@ -161,15 +184,15 @@ python "${EMISSIONS_REPO}/cli/build_climatology_2023.py" \
 
 ### Known Pitfalls & Debugging
 1. **First-Run `temporal_coords.nc` MPI Barrier Race Condition (`grid_lcc.py`)**:
-   In `models/hermesv3_gr/hermesv3_gr/modules/grids/grid_lcc.py`, `settings.comm.Barrier()` is indented *inside* `if not os.path.exists(self.coords_netcdf_file):`. When launching with `NTASKS > 1` on a clean auxiliary directory (`erase_auxiliary_files = 1` or a new domain), a slower rank can see the initial file created by Rank 0 before Rank 0 overwrites it with `cell_area`, skip the barrier, hit `FileNotFoundError`, and leave remaining ranks deadlocked at `Barrier()`. If starting from an empty `auxiliary_files/` directory, initialize once with `NTASKS=1` until `temporal_coords.nc` exists (or re-run once after Rank 0 finishes writing `temporal_coords.nc`), or use `cli/generate_wrfchemi.py` which automates `--first_time True` under `fcntl` locking.
-2. **Rank-Count Tied Weight Matrices**:
-   Regridding weight files are named `Weight_Matrix_<inventory>_<NTASKS>.nc` under `WRF_CHEM_<domain_type>_<resolution>_<nx>_<ny>/`. Keeping `NTASKS=24` reuses existing weight matrices and avoids re-computing them.
-3. **Middle East Weekend Profile**:
-   Ensure `p_week = <input_dir>/data/profiles/temporal/TemporalProfile_Weekly_islamic.csv` (Friday–Saturday weekend) is set in `.conf`.
+   In `models/hermesv3_gr/hermesv3_gr/modules/grids/grid_lcc.py`, `settings.comm.Barrier()` is indented *inside* `if not os.path.exists(self.coords_netcdf_file):`. When launching with `NTASKS > 1` on a clean auxiliary directory (`erase_auxiliary_files = 1` or a new domain), a slower rank can see the initial file created by Rank 0 before Rank 0 overwrites it with `cell_area`, skip the barrier, hit `FileNotFoundError`, and leave remaining ranks deadlocked at `Barrier()`. Initialize once with `--first_time True` at `NTASKS=1`, or use `cli/generate_wrfchemi.py` / `cli/generate_icon_emissions.py` which automate cold-start initialization under `fcntl` locking.
+2. **Geometry-Keyed Weight Cache, Bbox Pre-Cropping & RAM Guard**:
+   Area regridding weight matrices are rank-independent and keyed by `(src_grid_hash, dst_grid_hash)` at `${HERMES_WORK_DIR}/HERMES_OUT/auxiliary_files/weight_cache/<dst_hash>/Weight_Matrix_<src_hash>.nc` (override via `HERMES_WEIGHT_CACHE_DIR`). Inventories sharing identical horizontal coordinates (`EDGARv81_AP/VOC`, `EDGAR_2024_GHG`, `OMI-HTAPv2`; and `CAMS-GLOB-SHIP_v32` / `_voc`) share one matrix, and changing `NTASKS` or vertical levels (`kemit`) reuses cached weights with zero rebuilds. Global regular grids targeting regional domains are automatically pre-cropped to the destination bounding box (`±pad`) before `ESMF.Regrid`, and ESMF objects are explicitly `.destroy()`ed, keeping cold weight builds around **~4.5 GiB/rank** (vs **~4 GiB/rank** warm). Both CLIs run `resolve_memory_aware_concurrency()` against live `MemAvailable` (keeping a `12 GiB` host reserve) to clamp `ntasks` and `--day-workers` (supporting `--day-workers auto`), and serialize Day-0 cold builds via `/tmp/hermes_weight_build.lock` plus an internal per-matrix `fcntl` lock. Both CLIs execute Day 0 synchronously before spawning `--day-workers > 1` concurrent chunks.
+3. **Middle East Weekend Profile & Elevated vs Fugitive `CH4` Profiles**:
+   Ensure `p_week = <input_dir>/data/profiles/temporal/TemporalProfile_Weekly_islamic.csv` (Friday–Saturday weekend) is set in `.conf`. When running `kemit=8` (`conf/EI_configuration_WRF_Chem_2023_elevated.csv`), keep `EDGAR_2024_GHG` fugitive sectors (`pro_gas`, `pro_oil`, `pro_coal`) on near-surface layer 1 while combustion/flaring sectors (`caseiro`, `ref_trf`, `pro_fff`, `swd_inc`) remain on `V006` / `V002` / `V001`.
 4. **PROJ stderr noise**:
    `ERROR 1: PROJ: proj_create_from_database: Open of .../share/proj failed` may appear during `PointGfasEmissionInventory` regridding due to deprecated `{'init': 'epsg:4326'}` CRS syntax in upstream `point_gfas_emission_inventory.py`; verify `timezones.nc` and output `E_*` fields directly.
-5. **Single-Invocation Multi-Step vs Day-by-Day Stepping (`hermes.py`)**:
-   Upstream `HermesGr` initializes daily/monthly inventories once at `start_date` and applies 3D temporal factors (`p_month`, `p_week`, `p_day`, `p_hour`) across `output_timestep_num`; use `end_date > start_date` or `cli/generate_wrfchemi.py` when daily-varying fire/shipping files must step day-by-day.
+5. **Single-Invocation Multi-Day Failure (Guarded)**:
+   Direct `hermes.py` invocations spanning multiple days with `CAMS-GLOB-SHIP_v32` / `GFASv12` (or crossing months with `OMI-HTAPv2`) fail immediately with `ValueError` unless split per day (`cli/generate_wrfchemi.py`, `cli/generate_icon_emissions.py`) or overridden via `--allow_frozen_inputs True`.
 
 ### Verification Checklist
 - Confirm `***** HERMESv3_GR simulation finished successfully *****` in Rank 0 log under `${HERMES_WORK_DIR}/HERMES_OUT/logs/`.
