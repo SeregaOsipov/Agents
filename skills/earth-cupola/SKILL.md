@@ -47,9 +47,9 @@ Install `EarthCupola` without touching compiled C/Fortran geospatial libraries i
 ## 3. Core Architecture & Verified Technical Rules
 
 1. **Sparse OpenVDB Conversion (`wrf_to_vdb.py`):**
-   - Interpolates WRF `d01` (`10 km`) and optional feathered (`2.5 BU`) `d02` (`2 km`) onto regular ASL Cartesian grids (`1 BU = 10 km` horizontally, `z_top_km = 10.0`, `z_exaggeration = 16.5`, `nz = 100`).
-   - Separates `dust`, `sulfate`, `organics`, `black_carbon` (dedicated `VolumeAbsorption` + `exp(-1.1 * d_bc)` glow suppression), `qvapor`, and `clouds`.
-   - **Cloud Temporal Cadence Pitfall (`CLDFRA` vs `QCLOUD + QICE` & `radt`):** Diagnostic `CLDFRA` is updated only inside WRF's radiation driver every `radt` minutes (e.g., `radt = 30` vs `history_interval = 10`), freezing `CLDFRA` bit-for-bit across sub-`radt` frames and jumping mostly as binary `0/1` steps (`icloud = 1` + `cu_rad_feedback`). For smooth cloud advection matching `QVAPOR`/aerosols, retain `QCLOUD` & `QICE` in WRF `iofields` (or set `radt == history_interval`), or interpolate frozen `CLDFRA` intervals in post-processing.
+   - Interpolates WRF `d01` (`10 km`) and optional feathered (`2.5 BU`) `d02` (`2 km`) onto regular ASL Cartesian grids (`1 BU = 10 km` horizontally, `z_top_km = 14.0`, `z_exaggeration = 16.5` -> `1.65 BU/km`, `nz = 140` at `100 m` uniform spacing so upper-tropospheric `8–13.5 km` cirrus tapers naturally without ceiling slicing).
+   - Separates 7 grids: `dust`, `sulfate`, `organics`, `black_carbon` (dedicated `VolumeAbsorption` + `exp(-1.1 * d_bc)` glow suppression), `qvapor` (sapphire-to-azure), `qcloud` (warm ivory-white liquid clouds LWC `[g/m³]`, floor `0.003`), and `qice` (translucent **Crystalline Periwinkle** cirrus/ice clouds IWC `[g/m³]`, floor `0.0003`).
+   - **Strict Cloud Microphysics Contract (No `CLDFRA` Fallback):** `convert_wrf_to_vdb` converts prognostic `QCLOUD` and `QICE` (`kg/kg * rho_d * 1000 -> g/m³`) instead of diagnostic `CLDFRA` (which freezes every `radt` min and snaps near binary `0/1`). If `QCLOUD` or `QICE` is missing from `wrfout`, conversion fails fast with `KeyError` — ensure `QCLOUD,QICE` are retained in WRF-Chem `iofields` (`templates/wrfchem/iofields_oper.txt`) and re-run WRF-Chem.
 
 2. **Satellite Surface, Shallow Coral Reefs & Physical ROMS Sun Glint (`textures.py`):**
    - Fuses `4x4` (`8192x8192`) EOX `s2cloudless-2024` tiles with NASA GIBS `BlueMarble_NextGeneration` shallow bathymetric reefs onto `5200x6000` curvilinear WRF UVs (`day_albedo_8k.png`), paired with `30"` `GMTED2010` elevation (`1033x1193` mesh).
@@ -65,7 +65,7 @@ Install `EarthCupola` without touching compiled C/Fortran geospatial libraries i
    - Use `--night-albedo-path`, `--night-emission-strength`, `--output-tag`, and `--no-save-blend` for isolated visual A/B render tests without overwriting production `.blend` files or frame sequences.
 
 5. **4K Batch Execution, Systemd Isolation & OOM Safety (`cli.py`, `oper-earth-cupola@.service`):**
-   - Defaults to **4K UHD (`3840x2160`)**, `cycles_samples = 18`, `CRF = 15`, `--chunk-size 0` (single continuous Blender process with resolution-aware `(3840, 2160)` `_find_pending_ranges` frame resume and `--min-free-ram-gb 18.0`).
+   - Defaults to **4K UHD (`3840x2160`)**, `cycles_samples = 18`, `volume_bounces = 4`, `volume_step_rate = 1.35`, `CRF = 15`, `--chunk-size 0` (single continuous Blender process with resolution-aware `(3840, 2160)` `_find_pending_ranges` frame resume and `--min-free-ram-gb 18.0`).
    - **OOM / Terminal Cgroup Pitfall:** Interactive GNOME `ptyxis` terminal scopes set `OOMPolicy=stop`; if concurrent CPU NWP solvers (`ICON-ART` / `WRF`) spike host RAM while Blender holds ~7 GiB RSS, kernel OOM kills the terminal scope and supervisor. Always prefer triggering long batch renders via `systemctl --user start --no-block "oper-earth-cupola@${CYCLE_ID}.service"` (serialized via `/tmp/earth_cupola_gpu.lock`).
    - Wrap automated `★ starred` triggers cleanly after compute completion in `master_forecast_wrapper.sh` using `oper_forecast.utils.path_utils.load_starred_cycles`.
 
