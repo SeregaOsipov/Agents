@@ -73,7 +73,7 @@ ls -lh main/{wrf,real,ndown,tc}.exe
  iso_conv_wetscav                    = 0,
  rn_opt                              = 1,
  rn_init_aj                          = 0.,
- rn_iod_frac_part                    = 0.2,      ! 80% iodg / 20% iodaj I-131 partitioning
+ rn_iod_frac_part                    = 0.5,      ! 50% iodg / 50% iodaj I-131 partitioning
  rn_coag_opt                         = 1,        ! Fine -> coarse dust coagulation (iodaj->iodac, csaj->csac)
  rn_coag_factor                      = 1.,
  rn_upt_opt                          = 2,        ! Fuchs-Sutugin iodg uptake onto MADE-SORGAM + dust
@@ -94,7 +94,7 @@ ls -lh main/{wrf,real,ndown,tc}.exe
 
 ### Critical Grid & Namelist Safeguards
 1. **Coastal Source Cell Lookup (`LANDMASK = 1`)**: Locate each NPP `(iso1_i, iso1_j)` / `(iso2_i, iso2_j)` on an interior `LANDMASK >= 0.5` cell (`require_land=True`) away from the lateral boundary sponge (`spec_bdy_width = 5`).
-2. **Fortran Real Formatting**: Format namelist reals with an explicit decimal or exponent (`-1.`, `5.`, `0.`, `1e+15`) so Fortran namelist readers never misparse tokens.
+2. **Fortran Real Formatting**: Format namelist reals with an explicit decimal or exponent (`-1.`, `5.`, `0.`, `5e+14`, `4e+13`) so Fortran namelist readers never misparse tokens.
 3. **`iofields` Case Sensitivity & Symlink Safety**:
    - WRF Registry exports radionuclide diagnostic arrays in uppercase in `wrfout_d01` (`RN_DDEP_IODG`, `RN_UPT_IODJ`, `RN_UPT_IODC`, `RN_WDLS_*`, `RN_WDCV_*`, `RN_LOSSJC`, `RN_KUPT`, `RN_DG*`), while tracer/chem states are lowercase (`iodg`, `iodaj`, `iodac`, `csaj`, `csac`, `isotope1`, `isotope2`). Post-processors should match variables case-insensitively.
    - Always resolve `${IOFIELDS_FILE}` cleanly to an absolute path (`Path.resolve()`) before symlinking into `${RUN_DIR}`.

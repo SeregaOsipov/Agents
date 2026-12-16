@@ -1,6 +1,6 @@
 ---
 name: python-modeling
-description: Runbook for Python workflows in environmental, atmospheric, and ocean modeling (WRF, ICON, PALM-4U, ROMS/COAWST, CAMS, CMEMS). Enforces environment activation via gogomamba, package management with mamba over pip, modern airblender.ocean replacements for deprecated pyROMS, and daily 1-file-per-24h NetCDF handling with xarray, xoak, and netCDF4.
+description: Runbook for Python workflows in environmental, atmospheric, and ocean modeling (WRF, ICON, PALM-4U, ROMS/COAWST, CAMS, CMEMS). Enforces environment activation via gogomamba, package management with mamba over pip, modern airblender.ocean replacements for deprecated pyROMS, daily 1-file-per-24h NetCDF handling with xarray, xoak, and netCDF4, and mandatory inline scientific rationale comments on physical approximations, grid/layer-thickness changes, and boundary closures.
 ---
 
 # Python for Environmental & Atmospheric Modeling
@@ -148,4 +148,21 @@ When generating figures intended for journal submission (Nature / Nature Portfol
    * Minimum resolution: 300 DPI for raster (`.png`), or export as vector (`.pdf`, `.svg`).
    * Always save with `bbox_inches='tight'`.
    * Standard typography: Helvetica/Arial or sans-serif, 7–9 pt for ticks, legends, and labels; 9–10 pt for panel identifiers.
+
+---
+
+## 7. Scientific Rationale & Physical Context in Code Comments
+
+Scientific modeling code is often revisited months later during paper revisions or inversion debugging. When writing or modifying scientific Python code (observation operators, vertical regridding, emission injection, QA filtering, unit conversions), **always explain the physical/mathematical WHY inline next to the implementation**, not merely *what* the syntax does.
+
+Specifically, inline comments and docstrings **MUST** document:
+
+1. **Physical Assumptions & Boundary Closures**:
+   * Whenever code modifies vertical layer thickness (`dP`, `dz`), clamps model bounds (`p_top`, `PSFC`), or applies stratospheric/lateral/surface closure (e.g., filling layers above `p_top = 50 hPa` with satellite a-priori so `A_l * (x_mod - x_a) = 0`, or extending PBL concentration when `P_sfc^{sat} > P_sfc^{mod}`), explain why that choice preserves mass/closure and what happens if omitted.
+2. **Primary Literature, Constants & Unit Equations**:
+   * Cite PUM/ATBD document IDs, section/equation numbers, or physical standards alongside formulas (e.g., `SRON-S5P-LEV2-MA-001 Sec. 9.1.1 / 8.4.1`, CIPM-2007 `M_dry = 28.96546e-3 kg mol-1`), and explicitly state units (`mol m-2`, `mol m-3`, `ppmv`, `Pa`).
+3. **Intensive vs. Extensive Quantities**:
+   * Document whether a variable is **intensive** (`VMR`, `q_v`, concentration per unit air) or **extensive** (layer mass `dP/g`, `dry_air_subcolumns`, `DV`), and state why conservative overlap integration vs. weighted averaging is required.
+4. **Algorithmic & Experimental Tradeoffs (CLI Flags / Options)**:
+   * When exposing switches that alter physical assumptions (e.g., `--dvair_source {tropomi,wrf}`), document both in the script comments and CLI `--help` which option is physically preferred for reference comparisons vs. sensitivity studies, and why.
 

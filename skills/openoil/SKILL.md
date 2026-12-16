@@ -95,3 +95,19 @@ python -m oper_forecast.cli run-oil-spill \
        --merge-models
    ```
    - `oil_spill` models remain strictly **opt-in** (excluded from auto-zoom and default presentation tours) with `float32` `log10` Bonn Agreement thickness rasters **and** interactive per-timestep Lagrangian `oil_particles/sXXXXXX.bin` overlays (`O` key).
+
+---
+
+## 6. Mode C: Operational Live Sentinel-1 SAR Multi-Spill Surveillance (`mode: "live_sar"`)
+
+1. **SAR Detection Ingestion (`airblender.ocean.sar_slick_fetch` / `airblender fetch-sar-slicks`):**
+   - Queries SkyTruth Cerulean OGC API (`https://api.cerulean.skytruth.org/collections/public.slick_plus/items`) + optional local GeoJSON overrides over `${SAR_BBOX}` (`47.5–57.0E, 23.0–30.5N` for Arabian Gulf + Strait of Hormuz).
+   - Filters `machine_confidence >= 0.70`, applies a C-band Bragg wind gate (`2.5 <= |U10| <= 12.0 m s-1`) sampled from `openoil_wind_cf.nc` before OpenOil runs, deduplicates overlapping adjacent swath frames within `12 h`, and maps each slick to one of 3 verified ADIOS oils using source metadata + Bonn Agreement OAC thicknesses:
+     - Vessel / AIS wake -> `GENERIC INTERMEDIATE FUEL OIL 180` (`50 um`)
+     - North Field offshore infrastructure -> `QATAR NORTH FIELD CONDENSATE (NFR-1), MOBIL` (`10 um`)
+     - Unattributed crude / other offshore slick -> `QATAR MARINE` (`25 um`)
+2. **Grouped Multi-Polygon Simulation (`run_multispill_openoil_simulation`):**
+   - Loads `ROMS + WRF + ECMWF Wave` readers once, partitions active slicks (`max_slicks=40`) across up to 3 ADIOS oil-class runs (`seed_within_polygon` with `origin_marker = 0..K-1`), projects all trajectories onto a unified chronological UTC master timeline (clamping pre-cycle lookback detections onto `t0`), and computes selective `-24 h` backward attribution tracks for unattributed slicks within `85 km` of Qatar (`run_backtracks_near_qatar=True`).
+3. **Post-Processing & Dusty Earth Provenance Overlay:**
+   - `oil_gulf_live_sar.yaml` (`config/models/oil_gulf_live_sar.yaml`) triggers `sar_polygons_<scenario>_<cycle>.geojson`, stratified per-marker particle selection conserving mass per slick, and `origin_marker` propagation into `oil_particles_*.nc`.
+   - `dusty.exporter` exports stride-6 particles (`[lon, lat, depth_m, state, mass_kg, origin_marker]`), copies `sar_polygons.geojson`, and sorts `oil_gulf_live_sar` (`🛰️ Live SAR`) first in the `oil_spill` family so users see SAR detection polygons, `-24 h` dotted backtrack lines, hover provenance tooltips, and click-to-zoom SAR slick tables.

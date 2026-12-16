@@ -276,9 +276,15 @@ sbatch runWrf.sh
 
 ## 4. Operational Acceleration & Segmented Warm Restarts
 
-### A. CFL-Adaptive Timestepping & Stream-0 `iofields` Pruning
-- **Adaptive `dt`**: Set `use_adaptive_time_step = .true.`, `step_to_output_time = .true.`, `adaptation_domain = 1` (`target_cfl = 1.2`, `target_hcfl = 0.84`, `max_step_increase_pct = 5`, `starting_time_step = 30`, `min_time_step = 15`, `max_time_step = 75` for `10 km` `d01`; `max_time_step = 15` / `min_time_step = 3` when nested with `2 km` `d02`). Pair fixed-step checkpoints cleanly: restarts from a fixed-`dt` `wrfrst` lack `LAST_DT_SEC`, so keep `adaptive_time_step` matching within the same cycle.
-- **Stream-0 Output Filtering (`iofields_filename`)**: Drop unused diagnostics/species with a stream-0 filter file (`-:h:0:...` / `+:h:0:...`) and set `ignore_iofields_warning = .true.`.
+### A. CFL-Adaptive Timestepping, 2-Stream `auxhist7` (`wrfsfc`) & Native 2D Column AOD
+- **Adaptive `dt`**: Set `use_adaptive_time_step = .true.`, `step_to_output_time = .true.`, `adaptation_domain = 1` (`target_cfl = 1.2`, `target_hcfl = 0.84`, `max_step_increase_pct = 5`). Pair fixed-step checkpoints cleanly: restarts from a fixed-`dt` `wrfrst` lack `LAST_DT_SEC`, so keep `adaptive_time_step` matching within the same cycle.
+- **2-Stream Split (`10-min` `wrfsfc` + `60-min` `wrfout`) & Native `TAUAER1_2D..4_2D`**:
+  - Use `history_interval_m = 60` (`wrfout_d0*`) paired with `auxhist7_interval = 10` (`wrfsfc_d0*`, `io_form_auxhist7 = 2`, compacted via `wrf_sfc_compact.py` to `bottom_top=1` + `dust_load`) so portals and station tools get `10-min` surface/column fields at `~8×` smaller disk footprint while preserving hourly 3D profiles.
+  - `WRF v4.6.1-middle-east` computes `TAUAER1_2D..TAUAER4_2D` vertically in Fortran (`chem/module_aer_opt_out.F`), avoiding 3D `TAUAER1..4` output bloat.
+- **Gray-Zone / Sub-km Physics & `0.40 MB/col` Memory Rule**:
+  - Across `0.6–5 km` Terra Incognita grids, use Shin–Hong (`bl_pbl_physics = 11`, preserves `exch_h > 0` for `vertmix_onoff = 1`), `cu_physics = 0` (`cu_diag = 0` on `<= 3 km`), `gwd_opt = 0`, and `epssm = [0.2, 0.3]`.
+  - Under `chem_opt = 100` (`50` levels, `117` species), persistent `grid%*` + `ktau = 1` `solve_em`/`chem_driver` stack temporaries peak at **`~0.40 MB/(d01 + d02 column)`** (`3.0/0.6 km` `289,728` cols = `116.4 GB` RSS; use `5/1 km` `~41.5 GB` or `10/2 km` `~18 GB` on `64–128 GB` workstations).
+- **Stream-0 Output Filtering (`iofields_filename`)**: Drop unused diagnostics/species with a stream filter file (`-:h:0:...` / `+:h:0:...` / `+:h:7:...`) and set `ignore_iofields_warning = .true.`.
   > **CRITICAL SYMLINK RULE**: Always resolve the `iofields_filename` source path with `Path.resolve()` before symlinking into `${RUN_DIR}`! If a relative repo path is symlinked directly into a run directory, `real.exe` and `wrf.exe` fail to open `iofields_filename` (`SIGSEGV` / exit 174).
   > **3D Cloud Animation Note ([`earth-cupola`](../earth-cupola/SKILL.md))**: WRF updates diagnostic `CLDFRA` only inside the radiation driver every `radt` minutes (freezing `CLDFRA` across intermediate sub-`radt` history frames when `radt > history_interval`); retain `QCLOUD` and `QICE` in `iofields_filename` (or set `radt == history_interval`) when smooth prognostic cloud advection is needed.
 

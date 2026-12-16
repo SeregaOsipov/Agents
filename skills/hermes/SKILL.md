@@ -36,12 +36,13 @@ Keep repository code cleanly separated from large data on `${EMISSIONS_DATA_ROOT
   - `EDGAR/2024_GHG` -> `${EMISSIONS_DATA_ROOT}/EDGAR/EDGAR_2024_GHG`
   - `EDGAR/v81_AP` -> `${EMISSIONS_DATA_ROOT}/EDGAR/v81_FT2022_AP`
   - `EDGAR/v81_VOC` -> `${EMISSIONS_DATA_ROOT}/EDGAR/v81_FT2022_VOC_spec`
-  - `cams_glob_shipv32` -> `${EMISSIONS_DATA_ROOT}/ECCAD/CAMS-GLOB-SHIP/v3.2/hermes_pp`
-  - `OMI-HTAP` -> `${EMISSIONS_DATA_ROOT}/OMI-HTAP`
+  - `cams_glob_shipv32` / `cams_glob_shipv33` -> `${EMISSIONS_DATA_ROOT}/ECCAD/CAMS-GLOB-SHIP/v3.{2,3}/hermes_pp`
+  - `FIOLETOV_SO2_v2` -> `${EMISSIONS_DATA_ROOT}/FIOLETOV_SO2_v2`
+  - `viirs_flaring` -> `${EMISSIONS_DATA_ROOT}/VIIRS_Flaring/hermes_pp`
+  - `IASI_NH3_v4` -> `${EMISSIONS_DATA_ROOT}/IASI_NH3_v4/hermes_pp`
+  - `OMI-HTAP`, `IASI`, `caseiroetal` -> kept for 2017 AQABA legacy reproduction
   - `ucar` -> `${EMISSIONS_DATA_ROOT}/ucar`
   - `bourtsoukidisetal` -> `${EMISSIONS_DATA_ROOT}/bourtsoukidisetal`
-  - `IASI` -> `${EMISSIONS_DATA_ROOT}/IASI`
-  - `caseiroetal` -> `${EMISSIONS_DATA_ROOT}/caseiroetal`
 - `${HERMES_WORK_DIR}/HERMES_OUT/`: output NetCDFs, `logs/`, and cached `auxiliary_files/WRF_CHEM_<domain_type>_<resolution>_<nx>_<ny>/`.
 
 ---
@@ -71,22 +72,26 @@ Active WRF-Chem Middle East / THOFA configurations (`conf/hermes_THOFA_2023.conf
 | Inventory | Frequency | Type | Ref Year (2023 runs) | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | `GFASv12` | daily | point | target year (`2023` / `2024-01-01` if 366 steps) | Uses `ga_YYYYMMDD.nc` with `apt` (`sovief`) plume injection |
-| `EDGAR_2024_GHG` | yearly | area | `2023` | `co2`, `ch4` (`E700` both, `E701` `ch4`-only, `E702` `nmm` `co2`-only) |
-| `EDGARv81_AP` | yearly | area | `2022` | Air pollutants (`nox_no2`, `co`, `so2`, `nh3`, `pm10`, `bc`, `oc`, `pm25`) |
-| `EDGARv81_VOC` | yearly | area | `2022` | `voc1`–`voc25`; 2022 lacks `voc11` in `fuel_exploitation` (`E960`) and `voc16`,`voc20` in `waste` (`E961`) |
-| `CAMS-GLOB-SHIP_v32` & `_voc` | daily | area | `2022` | Raw dataset ends `2022-12-31`; set `ref_year=2022` for 2023 runs (`E190` includes `co2`, `ch4`, APs; `E959` VOCs) |
-| `OMI-HTAPv2` | monthly | area | `2017` | `so2` (`surface`, `elevated`) |
-| `wiedinmyer` | yearly | area | `2010` | Trash burning (`E009`) |
+| `EDGAR_2024_GHG` | monthly / yearly | area | `2023` | 2D monthly disaggregated fluxes (`co2`, `ch4`: `E700` both, `E701` `ch4`-only, `E702` `co2`-only: `nmm`, `pro_fff`) |
+| `EDGARv81_AP` | monthly / yearly | area | `2022` | 2D monthly air pollutants (`nox_no2`, `co`, `so2`, `nh3`, `pm10`, `bc`, `oc`, `pm25`) |
+| `EDGARv81_VOC` | monthly / yearly | area | `2022` | 2D monthly `voc1`–`voc25`; 2022 lacks `voc11` in `fuel_exploitation` (`E960`) and `voc16`,`voc20` in `waste` (`E961`) |
+| `CAMS-GLOB-SHIP_v32` / `_v33` & `_voc` | daily | area | `2022` (`v3.2`) / `2023` (`v3.3`) | `v3.2` ends `2022-12-31`; ADS `v3.3` covers `2023–2024` (`E190` `co2`/`ch4`/APs; `E959` VOCs; `V009` elevated) |
+| `FIOLETOV_SO2_v2` | yearly / monthly | area | `2023` | `Catalogue_SO2_2025.xls` `so2` (`power` `V001`, `oil_gas` `V006`, `smelter` `V002` + 30/50/90 km masked `edgar_bg_*`) |
+| `OMI-HTAPv2` | monthly | area | `2017` | `so2` (`surface`, `elevated`; kept for 2017 AQABA baseline) |
+| `wiedinmyer` | yearly | area | `2010` | Open trash burning (`E009`; keep `active=1` since `EDGARv81_AP;swd_inc` covers only controlled incinerators) |
 | `bourtsoukidis` | yearly | point | `2020` | Red Sea trace gases (`ch4`, alkanes) |
-| `iasi` | yearly | point | `2016` | Red Sea `nh3` |
-| `caseiro` | yearly | area | `2017` | Gas flaring (`bc` + co-emitted `so4`) |
+| `IASI_NH3_v4` | yearly / monthly | point / area | `2023` | ESA/ULB ANNI-NH3 v4 point CSVs (`nh3_industrial` `V002`, `nh3_agriculture` surface) + 25 km masked EDGAR backgrounds (`E4833..E4841` clear EDGAR `NH3`) |
+| `iasi` | yearly | point | `2016` | Legacy Red Sea `nh3` (2017 AQABA baseline) |
+| `viirs_flaring` | yearly | point | `2023` | Resolution-independent EOG VIIRS Nightfire `MYC25Q4` point-source flaring `BC` (`0.57 g BC m-3`, `V006` 3D allocation) |
+| `caseiro` | yearly | area | `2017` | Legacy `0.025°` gridded SLSTR flaring (`bc` + `so4`; kept for 2017 AQABA baseline) |
 
 ### `CO2` & `CH4` (`E_CO2`, `E_CH4`) Configuration
 `data/profiles/speciation/Speciation_profile_radm2_madesorgam_WRF_CHEM_AQABA.csv` defines `33` `E_*` output species, including `E_CO2` (`mol.h-1.km-2`):
 - **`E190`**: `CAMS-GLOB-SHIP_v32` maps `co2 -> E_CO2`, `ch4 -> E_CH4`.
-- **`E700`**: `EDGAR_2024_GHG` joint sectors (`ags`, `che`, `ene`, `ind`, `iro`, `pro_fff`, `rco`, `ref_trf`, `swd_inc`, `tnr_aviation_lto`, `tnr_other`, `tro`) map both `co2 -> E_CO2` and `ch4 -> E_CH4`.
+- **`E700`**: `EDGAR_2024_GHG` joint sectors (`ags`, `che`, `ene`, `ind`, `iro`, `rco`, `ref_trf`, `swd_inc`, `tnr_aviation_lto`, `tnr_other`, `tro`) map both `co2 -> E_CO2` and `ch4 -> E_CH4`.
 - **`E701`**: `EDGAR_2024_GHG` CH4-only sectors (`awb`, `enf`, `mnm`, `pro_coal`, `pro_gas`, `pro_oil`, `swd_ldf`, `wwt`) map `ch4 -> E_CH4`.
-- **`E702`**: `EDGAR_2024_GHG` non-metallic minerals sector (`nmm`) maps `co2 -> E_CO2`.
+- **`E702`**: `EDGAR_2024_GHG` CO2-only sectors (`nmm`, `pro_fff`) map `co2 -> E_CO2`.
+  *(In `EDGAR_2024_GHG`, `CO2` publishes fuel exploitation only under the aggregate `PRO_FFF` (`description = "Fuel exploitation"`), whereas `CH4` publishes BOTH the aggregate parent `PRO_FFF` (`99.57 Mt CH4/yr` globally) AND its disaggregated subsectors `PRO_COAL` (`46.59 Mt`), `PRO_OIL` (`31.69 Mt`), and `PRO_GAS` (`21.15 Mt`, plus `0.14 Mt` coal-seam fires = `99.57 Mt`; global non-overlapping 2023 total = `349.58 Mt CH4/yr`). Therefore `pro_fff` MUST use `co2` + `E702`, never `co2,ch4` + `E700`, whenever `pro_coal`/`pro_gas`/`pro_oil` are active.)*
 *(Note: Earlier runs without `EDGAR_2024_GHG` / `E_CO2` produced `32` `E_*` species.)*
 
 ---
@@ -95,13 +100,20 @@ Active WRF-Chem Middle East / THOFA configurations (`conf/hermes_THOFA_2023.conf
 
 Ensure `${CONDA_ENV}/bin` is on `PATH` (for `cdo`, `unzip`, `grib_ls`, `grib_copy`) and `PYTHONPATH` includes `${EMISSIONS_REPO}:${HERMES_REPO}`.
 
-### A. EDGAR (`EDGAR_2024_GHG`, `v81_FT2022_AP`, `v81_FT2022_VOC_spec`)
+### A. EDGAR (`EDGAR_2024_GHG`, `v81_FT2022_AP`, `v81_FT2022_VOC_spec` — Monthly & Yearly)
 Top-level EDGAR `.zip` files only contain country-total `.xlsx` tables. Gridded HERMES inputs require per-sector `*_flx_nc.zip` fluxes from `jeodpp.jrc.ec.europa.eu`:
 ```bash
+# Yearly fluxes
 python -u "${EMISSIONS_REPO}/downloading/download_edgar_flx_nc.py" --workers 8
 python -u "${EMISSIONS_REPO}/preproc/edgar_v81_preproc.py" --stream EDGAR_2024_GHG --years 2023
 python -u "${EMISSIONS_REPO}/preproc/edgar_v81_preproc.py" --stream v81_FT2022_AP --years 2022
 python -u "${EMISSIONS_REPO}/preproc/edgar_v81_preproc.py" --stream v81_FT2022_VOC_spec --years 2022
+
+# 2D monthly fluxes (used by v4 operational 2023+ tables)
+python -u "${EMISSIONS_REPO}/downloading/download_edgar_monthly_nc.py" --workers 8
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/edgar_monthly_disagg_preproc.py" --stream EDGAR_2024_GHG --years 2023
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/edgar_monthly_disagg_preproc.py" --stream v81_FT2022_AP --years 2022
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/edgar_monthly_disagg_preproc.py" --stream v81_FT2022_VOC_spec --years 2022
 ```
 
 ### B. CAMS-GFAS (`GFASv12`, ADS `cams-global-fire-emissions-gfas`)
@@ -116,9 +128,19 @@ python -u "${EMISSIONS_REPO}/downloading/download_CAMS_GFAS.py" --start_date 202
 python -u "${EMISSIONS_REPO}/preproc/gfas12_preproc.py" --start_date 2023-01-01 --end_date 2024-01-01 --workers 8
 ```
 
-### C. CAMS-GLOB-SHIP v3.2 (`2022`) & Static Annual/Monthly Inventories
+### C. Point/Satellite Inventories (`FIOLETOV_SO2_v2`, `viirs_flaring`, `IASI_NH3_v4`), Shipping & Static Annual Inventories
 ```bash
-# Daily shipping (APs + HTAPv3-speciated VOCs; skips existing outputs unless --overwrite)
+# Satellite / flaring point-source catalogs + radius-masked monthly EDGAR backgrounds
+python -u "${EMISSIONS_REPO}/downloading/download_fioletov_so2_v2.py"
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/fioletov_so2_v2_preproc.py" --years 2022 2023 --monthly
+python -u "${EMISSIONS_REPO}/downloading/download_viirs_flaring.py"
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/viirs_flaring_bc_preproc.py" --years 2017 2022 2023 2024 2025
+python -u "${EMISSIONS_REPO}/downloading/download_iasi_nh3_v4.py"
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/iasi_nh3_v4_preproc.py" --years 2022 2023
+
+# Daily shipping (ADS v3.3 for 2023-2024 with +0.10 deg ECCAD lat fix; v3.2 kept for 2022/legacy)
+python -u "${EMISSIONS_REPO}/downloading/download_cams_glob_ship_ads.py" --years 2023 2024 --version v3.3
+PYTHONPATH=. python "${EMISSIONS_REPO}/preproc/cams_glob_ship_v33_preproc.py" --start_date 2023-01-01 --end_date 2023-12-31 --workers 4
 python -u "${EMISSIONS_REPO}/preproc/cams_glob_ship_v32_preproc.py" --start_date 2022-01-01 --end_date 2022-12-31 --workers 8
 python -u "${EMISSIONS_REPO}/preproc/cams_glob_ship_v32_voc_preproc.py" --start_date 2022-01-01 --end_date 2022-12-31
 
@@ -188,13 +210,23 @@ python "${EMISSIONS_REPO}/cli/build_climatology_2023.py" \
 2. **Geometry-Keyed Weight Cache, Bbox Pre-Cropping & RAM Guard**:
    Area regridding weight matrices are rank-independent and keyed by `(src_grid_hash, dst_grid_hash)` at `${HERMES_WORK_DIR}/HERMES_OUT/auxiliary_files/weight_cache/<dst_hash>/Weight_Matrix_<src_hash>.nc` (override via `HERMES_WEIGHT_CACHE_DIR`). Inventories sharing identical horizontal coordinates (`EDGARv81_AP/VOC`, `EDGAR_2024_GHG`, `OMI-HTAPv2`; and `CAMS-GLOB-SHIP_v32` / `_voc`) share one matrix, and changing `NTASKS` or vertical levels (`kemit`) reuses cached weights with zero rebuilds. Global regular grids targeting regional domains are automatically pre-cropped to the destination bounding box (`±pad`) before `ESMF.Regrid`, and ESMF objects are explicitly `.destroy()`ed, keeping cold weight builds around **~4.5 GiB/rank** (vs **~4 GiB/rank** warm). Both CLIs run `resolve_memory_aware_concurrency()` against live `MemAvailable` (keeping a `12 GiB` host reserve) to clamp `ntasks` and `--day-workers` (supporting `--day-workers auto`), and serialize Day-0 cold builds via `/tmp/hermes_weight_build.lock` plus an internal per-matrix `fcntl` lock. Both CLIs execute Day 0 synchronously before spawning `--day-workers > 1` concurrent chunks.
 3. **Middle East Weekend Profile & Elevated vs Fugitive `CH4` Profiles**:
-   Ensure `p_week = <input_dir>/data/profiles/temporal/TemporalProfile_Weekly_islamic.csv` (Friday–Saturday weekend) is set in `.conf`. When running `kemit=8` (`conf/EI_configuration_WRF_Chem_2023_elevated.csv`), keep `EDGAR_2024_GHG` fugitive sectors (`pro_gas`, `pro_oil`, `pro_coal`) on near-surface layer 1 while combustion/flaring sectors (`caseiro`, `ref_trf`, `pro_fff`, `swd_inc`) remain on `V006` / `V002` / `V001`.
-4. **PROJ stderr noise**:
+   Ensure `p_week = <input_dir>/data/profiles/temporal/TemporalProfile_Weekly_islamic.csv` is set in `.conf`; `temporal.py` dispatches country-aware regimes (`THU_FRI`, `FRI_SAT`, `SAT_SUN`) using `tz_world_country_iso3166.csv` + local simulation year (e.g., UAE shifted `FRI_SAT -> SAT_SUN` in Jan 2022; Saudi Arabia/Oman `THU_FRI -> FRI_SAT` in Jun/May 2013; Iran `THU_FRI`). When running `kemit=8` (`conf/EI_configuration_WRF_Chem_2023_elevated.csv`), keep `EDGAR_2024_GHG` fugitive `CH4` sectors (`pro_gas`, `pro_oil`, `pro_coal`) on near-surface layer 1 while combustion/flaring `CO2`/pollutant sectors (`V008` for `EDGARv81_VOC;fuel_exploitation`, `V009` for `CAMS-GLOB-SHIP_v32`, `V006` for `caseiro`, `V002`/`V001` for `ref_trf`/`pro_fff`/`swd_inc`/Fioletov `SO2`) remain elevated.
+4. **Legacy 2017 AQABA Calibration vs Operational Defaults (`30*bc`, `15*nh3`, vs `pm25-oc`)**:
+   - **Legacy 2017 AQABA Only (`Speciation_profile_radm2_madesorgam_WRF_CHEM_AQABA.csv`, `Speciation_profile_ICON_ART*_AQABA_2017.csv`)**: Keep `30*bc` in `E199` (`caseiro` flaring BC) and `15*nh3` in `E833` (`EDGARv81_AP;ags` soil `NH3`) strictly in `hermes_AQABA_2017.conf` / `EI_configuration_AQABA_WRF_Chem_2017.csv` for historical 2017 AQABA ship-campaign reproduction (Osipov et al., 2022).
+   - **Operational Default (`Speciation_profile_radm2_madesorgam_WRF_CHEM_OPER.csv`, `Speciation_profile_ICON_ART*.csv`)**: All 2021–2023+ operational `.conf` files (`hermes_2023.conf`, `hermes_THOFA_2023.conf`, etc.) use unscaled **`1*bc` in `E199`** and **`1*nh3` in `E833`**. However, **preserve unspeciated `(pm25-oc) -> E_ECJ + E_ECI` without adding separate `bc` as the EDGAR default** (prevents black-carbon double counting).
+5. **`EDGAR_2024_GHG` `PRO_FFF` `2.00x` `CH4` Double-Counting Trap**:
+   In JRC `EDGAR_2024_GHG`, `PRO_FFF` is **NOT** a standalone "Fossil Fuel Fires" subsector — its metadata is `description = "Fuel exploitation"` (`99.57 Mt CH4/yr` globally), which is the **exact aggregate parent** of `PRO_COAL` (`46.59 Mt`) + `PRO_OIL` (`31.69 Mt`) + `PRO_GAS` (`21.15 Mt`) + `0.14 Mt` coal-seam fires. Leaving `EDGAR_2024_GHG;pro_fff` enabled with `co2,ch4;E700` alongside `pro_coal`/`pro_gas`/`pro_oil` (`ch4;E701`) double-counts oil, gas, and coal extraction `CH4` by **`2.00x`** (e.g., inflating `THOFA_d02` domain `E_CH4` from `15.66` to `28.95 Tg/yr`). Furthermore, in `kemit=8` elevated tables where `pro_fff` carries stack profile `V006` (layers 2–6), duplicate `pro_fff` `CH4` erroneously lofts ~50% of fugitive `CH4` above the surface layer. Across ALL `EI_configuration_*.csv` tables (WRF-Chem surface/elevated and ICON-ART tracer/CB05), always keep `EDGAR_2024_GHG;pro_fff` mapped strictly to `co2` with speciation `E702` whenever `pro_coal`/`pro_gas`/`pro_oil` (`ch4` + `E701`) are active (`status=1`).
+5. **PROJ stderr noise**:
    `ERROR 1: PROJ: proj_create_from_database: Open of .../share/proj failed` may appear during `PointGfasEmissionInventory` regridding due to deprecated `{'init': 'epsg:4326'}` CRS syntax in upstream `point_gfas_emission_inventory.py`; verify `timezones.nc` and output `E_*` fields directly.
-5. **Single-Invocation Multi-Day Failure (Guarded)**:
+6. **Single-Invocation Multi-Day Failure (Guarded)**:
    Direct `hermes.py` invocations spanning multiple days with `CAMS-GLOB-SHIP_v32` / `GFASv12` (or crossing months with `OMI-HTAPv2`) fail immediately with `ValueError` unless split per day (`cli/generate_wrfchemi.py`, `cli/generate_icon_emissions.py`) or overridden via `--allow_frozen_inputs True`.
 
 ### Verification Checklist
+- Run Phase D automated mosaic audit (`cli/validate_mosaic.py`) and repository `unittest` suite before emission generation:
+  ```bash
+  "${CONDA_ENV_BIN}/python" -m unittest discover -s tests -q
+  "${CONDA_ENV_BIN}/python" cli/validate_mosaic.py --deep --date 2023-06-02 --cross-table conf/EI_configuration_WRF_Chem_2023_elevated.csv
+  ```
 - Confirm `***** HERMESv3_GR simulation finished successfully *****` in Rank 0 log under `${HERMES_WORK_DIR}/HERMES_OUT/logs/`.
 - Inspect output NetCDF with `netCDF4`:
   - `Times` length matches `output_timestep_num`, starting at `start_date`.

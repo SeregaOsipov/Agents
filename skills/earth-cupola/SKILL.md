@@ -69,10 +69,11 @@ Install `EarthCupola` without touching compiled C/Fortran geospatial libraries i
    - **OOM / Terminal Cgroup Pitfall:** Interactive GNOME `ptyxis` terminal scopes set `OOMPolicy=stop`; if concurrent CPU NWP solvers (`ICON-ART` / `WRF`) spike host RAM while Blender holds ~7 GiB RSS, kernel OOM kills the terminal scope and supervisor. Always prefer triggering long batch renders via `systemctl --user start --no-block "oper-earth-cupola@${CYCLE_ID}.service"` (serialized via `/tmp/earth_cupola_gpu.lock`).
    - Wrap automated `★ starred` triggers cleanly after compute completion in `master_forecast_wrapper.sh` using `oper_forecast.utils.path_utils.load_starred_cycles`.
 
-6. **Portal Integration & Streaming (`hud_overlay.py`, `web/3d/index.html`, `serve_portal.py`):**
-   - Composites frameless, shadow-free **`URW Gothic Book`** tabular timestamps (`YYYY-MM-DD HH:MM`) and species labels, then atomically publishes MP4s + posters to `${PORTAL_WEB_DIR}/3d/cycles/${CYCLE_ID}/` and rebuilds `3d/manifest.json`.
+6. **Portal Integration, Attribution & Streaming (`hud_overlay.py`, `web/3d/index.html`, `serve_portal.py`):**
+   - Composites frameless, shadow-free **`URW Gothic Book`** tabular timestamps (`YYYY-MM-DD HH:MM`, `38 * scale`), a vertical spacer, and compact resolution-only model rows (`19 * scale`, narrower than the date stamp) top-right, clean species labels bottom-left (never raw Fortran/NetCDF variable names), and a single-line institutional acknowledgment bottom-right (`Environment Center, QEERI (HBKU)`, `20 * scale`, on both regional WRF-Chem+ROMS and PALM-4U urban videos with the same dark cosmic camera background as WRF-Chem), then atomically publishes MP4s + posters to `${PORTAL_WEB_DIR}/3d/cycles/${CYCLE_ID}/` and rebuilds `3d/manifest.json`.
    - Ensure the portal server handles **HTTP/1.1 `206 Partial Content` Byte-Range requests** for MP4 seeking/streaming (`postproc/serve_portal.py`).
    - Integrated with Dusty Earth (`1 + 3`): top-left **`3D`** button (`3` key) and unified **`2D -> 3D -> 2D`** Presentation Tour (`?from_tour=1`).
+   - Urban PALM-4U 4K batch CLI tiers: `earth-cupola --cycle-id "${CYCLE_ID}" --tier palm_100m|palm_10m --preset both --publish-portal --sync-web`.
 
 ---
 
